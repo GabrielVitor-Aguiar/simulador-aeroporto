@@ -76,6 +76,32 @@ public class TorreControle {
             return null;
         }
 
+        // No modo de demonstração acadêmica de falhas, os aviões disputam diretamente
+        // a pista sem a proteção coordenada da torre, reproduzindo uma race condition real.
+        if (configuracao.isModoDemonstracaoFalhas()) {
+            estatisticas.registrarNovaSolicitacao(tipo);
+            registroEventos.registrarInfo(
+                identificadorAviao,
+                "[MODO FALHA] Tentando ocupar Pista 01 diretamente sem trava de despacho"
+            );
+            Pista pistaAlvo = pistas.get(0);
+            while (controleConcorrencia.estaExecutando() && !Thread.currentThread().isInterrupted()) {
+                if (pistaAlvo.estaLivre()) {
+                    pistaAlvo.ocupar(identificadorAviao, tipo);
+                    travaTorre.lock();
+                    try {
+                        autorizacoesAtivasPorAviao.put(identificadorAviao, pistaAlvo.getIdentificador());
+                    } finally {
+                        travaTorre.unlock();
+                    }
+                    estatisticas.registrarAutorizacaoConcedida(identificadorAviao, tipo, 0L);
+                    return pistaAlvo;
+                }
+                Thread.sleep(10);
+            }
+            return null;
+        }
+
         travaTorre.lock();
         try {
             if (!controleConcorrencia.estaExecutando()) {
