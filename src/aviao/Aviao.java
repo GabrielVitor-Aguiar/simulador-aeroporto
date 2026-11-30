@@ -77,6 +77,8 @@ public class Aviao implements Runnable {
                     : EstadoAviao.AGUARDANDO_AUTORIZACAO_DECOLAGEM;
 
                 // 1. Solicitar autorização à torre e aguardar até receber pista exclusiva
+                // PROTEÇÃO DE CONCORRÊNCIA (Aviao): remover a chamada bloqueante solicitarOperacao()
+                // e acessar uma pista diretamente faz ExcecaoOperacaoSemAutorizacao ser lançada.
                 Pista pistaAutorizada = torreControle.solicitarOperacao(identificador, operacaoCorrente);
 
                 if (pistaAutorizada == null || !controleConcorrencia.estaExecutando()) {
@@ -173,6 +175,8 @@ public class Aviao implements Runnable {
         if (!identificador.equals(retrato.aviaoOcupante())) {
             throw new ExcecaoOperacaoSemAutorizacao(identificador, operacao.getDescricao());
         }
+        assert identificador.equals(retrato.aviaoOcupante())
+            : "Asserção violada no Avião " + identificador + ": manobra iniciada sem posse válida da pista.";
     }
 
     private void registrarHistorico(String descricao) {

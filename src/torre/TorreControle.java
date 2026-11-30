@@ -102,6 +102,9 @@ public class TorreControle {
             return null;
         }
 
+        // PROTEÇÃO DE CONCORRÊNCIA (TorreControle): comentar 'travaTorre.lock()' e 'travaTorre.unlock()'
+        // desativa a exclusão mútua das filas e do despacho, provocando IllegalMonitorStateException,
+        // ExcecaoAutorizacaoDuplicada ou ExcecaoPistaOcupada.
         travaTorre.lock();
         try {
             if (!controleConcorrencia.estaExecutando()) {
@@ -161,6 +164,7 @@ public class TorreControle {
      * aguardando nas filas. Mantém a hierarquia estrita de locks: TorreControle -> Pista.
      */
     public void liberarPista(String identificadorAviao, Pista pista) throws ExcecaoConcorrenciaAeroporto {
+        // PROTEÇÃO DE CONCORRÊNCIA (TorreControle): garante atomicidade entre liberação e próximo despacho.
         travaTorre.lock();
         try {
             String pistaRegistrada = autorizacoesAtivasPorAviao.get(identificadorAviao);
@@ -191,6 +195,9 @@ public class TorreControle {
      * de escalonamento configurada. Deve ser executado com {@code travaTorre} retida.
      */
     private void tentarDespacharProximos() throws ExcecaoConcorrenciaAeroporto {
+        assert travaTorre.isHeldByCurrentThread()
+            : "Asserção violada na TorreControle: despacho executado sem deter travaTorre.";
+
         if (!controleConcorrencia.estaExecutando()) {
             return;
         }

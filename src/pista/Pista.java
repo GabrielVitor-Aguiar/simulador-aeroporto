@@ -46,6 +46,8 @@ public class Pista {
      * a condição de corrida (check-then-act) e capturar {@link ExcecaoPistaOcupada}.
      */
     public void ocupar(String identificadorAviao, TipoOperacao operacao) throws ExcecaoConcorrenciaAeroporto {
+        // PROTEÇÃO DE CONCORRÊNCIA (Pista): comentar o bloco 'travaPista.lock()' abaixo
+        // desativa a exclusão mútua física da pista e faz ExcecaoPistaOcupada ser lançada.
         if (!modoDemonstracaoFalhas) {
             travaPista.lock();
         }
@@ -71,6 +73,9 @@ public class Pista {
                     throw new ExcecaoPistaOcupada(this.identificador, identificadorAviao, ocupante);
                 }
             }
+
+            assert modoDemonstracaoFalhas || (this.estado == EstadoPista.LIVRE && this.aviaoOcupante == null)
+                : "Asserção violada na Pista " + this.identificador + ": tentativa de sobrepor ocupação ativa.";
 
             this.estado = EstadoPista.OCUPADA;
             this.aviaoOcupante = identificadorAviao;
