@@ -12,14 +12,14 @@ O objetivo deste `README.md` é apresentar uma visão geral da arquitetura, dos 
 ## Componentes Principais
 
 ### Núcleo e Orquestração
-* **`Principal`**: Ponto de entrada da aplicação. Carrega o arquivo `.properties` (padrão em `config/configuracao.properties` ou informado via argumento), instancia `Aeroporto`, registra um *shutdown hook* para encerramento seguro via `Ctrl+C`, inicia a simulação e aguarda `ENTER` para finalizar e exibir o relatório consolidado.
+* **`Principal`**: Ponto de entrada da aplicação. Carrega o arquivo `.properties` em `config/configuracao.properties`, instancia `Aeroporto`, registra um *shutdown hook* para encerramento seguro, inicia a simulação e aguarda `ENTER` para finalizar e exibir o relatório consolidado.
 * **`Aeroporto`**: Orquestrador central da simulação. Instancia pistas, aviões, torre de controle, painel e estruturas de métricas/concorrência; dispara as threads concorrentes; coordena o *shutdown* controlado e emite o relatório final com estatísticas e gráfico textual de ocupação das pistas.
-* **`ControleConcorrencia`**: Centraliza o controle do ciclo de vida da execução (`AtomicBoolean` e `CountDownLatch`), gerencia o encerramento gracioso das threads, contabiliza falhas de concorrência detectadas e mede o tempo total decorrido.
+* **`ControleConcorrencia`**: Centraliza o controle do ciclo de vida da execução, gerencia o encerramento das threads, contabiliza falhas de concorrência detectadas e mede o tempo total decorrido.
 
 ### Recursos, Atores e Controle de Tráfego
-* **`Pista`**: Recurso compartilhado crítico protegido por `ReentrantLock` justo (em modo seguro). Controla ocupação e liberação exclusivas, valida invariantes internas de estado, contabiliza tempo de uso e permite expor condições de corrida no modo de demonstração de falhas.
+* **`Pista`**: Recurso compartilhado crítico protegido por `ReentrantLock`. Controla a ocupação e liberação, valida invariantes internas de estado, contabiliza tempo de uso e permite expor condições de corrida no modo de demonstração de falhas.
 * **`Aviao`**: Representa cada aeronave em sua própria `Thread` (`Runnable`). Solicita autorização à torre, valida a posse da pista antes de operar, executa pouso ou decolagem fora de travas globais (permitindo paralelismo real entre pistas), libera a pista ao concluir e alterna continuamente entre voos e operações em solo.
-* **`TorreControle`**: Monitor central do aeroporto. Gerencia as filas de pouso e decolagem, aloca pistas livres de forma atômica, mantém o registro de autorizações ativas e aplica políticas de escalonamento (`PRIORIDADE_POUSO_COM_AGING`, `ALTERNANCIA_EQUILIBRADA` ou `FIFO_ESTRITO`) para evitar *starvation*.
+* **`TorreControle`**: Monitor central do aeroporto. Gerencia as filas de pouso e decolagem, aloca pistas livres de forma atômica, mantém o registro de autorizações ativas e aplica políticas de escalonamento para evitar *starvation*.
 
 ### Interface, Eventos e Métricas
 * **`PainelControle`**: Executa em thread dedicada (`Runnable`) renderizando periodicamente um painel textual animado no terminal com o estado das pistas, filas de espera, operações em andamento, indicadores de desempenho, eventos recentes e alertas críticos.
@@ -27,7 +27,7 @@ O objetivo deste `README.md` é apresentar uma visão geral da arquitetura, dos 
 
 ### Configuração e Exceções
 * **`CarregadorConfiguracao` e `ConfiguracaoSimulacao`**: `CarregadorConfiguracao` lê e converte os parâmetros externos de um arquivo `.properties` para construir `ConfiguracaoSimulacao`, que valida todas as regras de domínio e armazena os dados de forma imutável e segura para leitura concorrente.
-* **`ExcecaoConfiguracaoInvalida`** *(e demais exceções de concorrência)*: Tratam erros de parâmetros ausentes/inválidos na configuração, além de violações operacionais como pista ocupada, dupla liberação, operação sem autorização e inconsistência de estado.
+* **Exceções**: Classes em `src/excecoes` que tratam violações de concorrência herdadas de `ExcecaoConcorrenciaAeroporto`, identificando se o mecanismo de sincronização foi afetado e cobrindo autorização duplicada, operação sem permissão, quebra de invariantes, pista já ocupada e liberação indevida, além de erros em parâmetros na configuração (`ExcecaoConfiguracaoInvalida`).
 
 ## Detalhes do Projeto
 Apesar de nenhum código já pronto ter sido utilizado, foram usados de bibliotecas Java ao longo do projeto junto de IA generativa para a escrita e correção de alguns códigos
@@ -39,6 +39,7 @@ Apesar de nenhum código já pronto ter sido utilizado, foram usados de bibliote
 * java.nio.charset.StandardCharsets
 * java.nio.file.Files
 * java.nio.file.Path
+
 **Concorrência**
 * java.util.concurrent.atomic.AtomicBoolean
 * java.util.concurrent.atomic.AtomicInteger
@@ -46,6 +47,7 @@ Apesar de nenhum código já pronto ter sido utilizado, foram usados de bibliote
 * java.util.concurrent.TimeUnit
 * java.util.concurrent.CountDownLatch
 * java.util.concurrent.locks.Condition
+
 **Utilidades Extras**
 * java.io.IOException
 * java.util.Properties
@@ -63,4 +65,4 @@ Apesar de nenhum código já pronto ter sido utilizado, foram usados de bibliote
 
 ### Uso de IA
 Os arquivos envolvendo testes e invariantes junto dos arquivos em config foram completamente gerados por IAs junto de partes código e formatação desse Readme que tiveram ajustes feitos por ela.
-As principais ferramentas utilizadas estão entre Claude, Gemini e ChatGPT.
+As principais ferramentas utilizadas estão entre Claude, Google Gemini e ChatGPT.
