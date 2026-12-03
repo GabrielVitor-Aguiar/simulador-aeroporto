@@ -17,7 +17,12 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Representa um avião concorrente e independente executado em sua própria thread.
- * Comunica-se exclusivamente com a {@link TorreControle}.
+ *
+ * CONCEITO DE CONCORRÊNCIA:
+ * - Os atributos {@code estadoAtual} e {@code pistaAtual} são declarados {@code volatile}
+ *   para garantir visibilidade imediata entre núcleos de CPU quando lidos pelo PainelControle.
+ * - O protocolo de uso da pista segue rigorosamente o ciclo:
+ *   Solicitar (acquire) -> Operar fora de locks (paralelismo real) -> Liberar no finally (release).
  */
 public class Aviao implements Runnable {
 
@@ -76,13 +81,12 @@ public class Aviao implements Runnable {
                     ? EstadoAviao.AGUARDANDO_AUTORIZACAO_POUSO
                     : EstadoAviao.AGUARDANDO_AUTORIZACAO_DECOLAGEM;
 
-                // 1. Solicitar autorização à torre e aguardar até receber pista exclusiva
+                // 1. Solicitar autorização à torre (equivalente ao acquire() / P() de um semáforo)
                 // PROTEÇÃO DE CONCORRÊNCIA (Aviao): remover a chamada bloqueante solicitarOperacao()
                 // e acessar uma pista diretamente faz ExcecaoOperacaoSemAutorizacao ser lançada.
                 Pista pistaAutorizada = torreControle.solicitarOperacao(identificador, operacaoCorrente);
 
                 if (pistaAutorizada == null || !controleConcorrencia.estaExecutando()) {
-                    // Se recebeu pista mas o encerramento ocorreu nesse exato instante, libera imediatamente
                     if (pistaAutorizada != null) {
                         torreControle.liberarPista(identificador, pistaAutorizada);
                     }
@@ -109,13 +113,15 @@ public class Aviao implements Runnable {
                         destinoOperacao)
                 );
 
-                // 3. Executar a operação fora de qualquer trava global (concorrência real entre pistas)
+                // 3. SEÇÃO NÃO-CRÍTICA (Paralelismo Real):
+                // A manobra (Thread.sleep) ocorre FORA dos locks da Torre e da Pista.
+                // Havendo 2 pistas, dois aviões pousam/decolam simultaneamente em paralelo real.
                 try {
                     Thread.sleep(duracaoOperacaoMs);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } finally {
-                    // 4. Garantir liberação obrigatória da pista após conclusão (ou interrupção)
+                    // 4. Equivale ao release() / V() obrigatório: libera a pista mesmo sob interrupção
                     torreControle.liberarPista(identificador, pistaAutorizada);
                     this.pistaAtual = null;
                 }

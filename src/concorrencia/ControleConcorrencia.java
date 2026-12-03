@@ -5,79 +5,76 @@ import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Centraliza o controle de execução, encerramento gracioso e a ativação controlada
- * do modo de demonstração de falhas de sincronização.
+ * Coordena o ciclo de vida global da simulação e o encerramento gracioso das threads.
+ *
+ * CONCEITOS DE CONCORRÊNCIA:
+ * - {@link AtomicBoolean} ({@code executando}): flag atômica lock-free baseada em
+ *   Compare-And-Swap (CAS), garantindo visibilidade imediata entre threads sem lock.
+ * - {@link CountDownLatch} ({@code barreiraEncerramento}): atua como uma barreira de
+ *   sincronização (análogo a um semáforo de conclusão), fazendo a thread principal
+ *   aguardar até que todas as threads trabalhadoras executem seus blocos {@code finally}
+ *   e liberem as pistas antes de imprimir o relatório final.
  */
 public class ControleConcorrencia {
 
     private final AtomicBoolean executando;
-    private final AtomicBoolean encerramentoSolicitado;
+    private final AtomicLong falhasConcorrenciaDetectadas;
     private final boolean modoDemonstracaoFalhas;
     private final Instant instanteInicio;
-    private final AtomicInteger falhasConcorrenciaDetectadas;
-    private volatile CountDownLatch latchThreadsAtivas;
+
+    private volatile CountDownLatch barreiraEncerramento;
 
     public ControleConcorrencia(boolean modoDemonstracaoFalhas) {
         this.executando = new AtomicBoolean(true);
-        this.encerramentoSolicitado = new AtomicBoolean(false);
+        this.falhasConcorrenciaDetectadas = new AtomicLong(0L);
         this.modoDemonstracaoFalhas = modoDemonstracaoFalhas;
         this.instanteInicio = Instant.now();
-        this.falhasConcorrenciaDetectadas = new AtomicInteger(0);
     }
 
-    /**
-     * Inicializa a barreira de contagem regressiva para aguardar o encerramento
-     * seguro de todas as threads da simulação.
-     */
     public void registrarQuantidadeThreads(int totalThreads) {
-        this.latchThreadsAtivas = new CountDownLatch(totalThreads);
-    }
-
-    public void notificarThreadEncerrada() {
-        CountDownLatch latch = this.latchThreadsAtivas;
-        if (latch != null) {
-            latch.countDown();
-        }
-    }
-
-    public boolean aguardarEncerramentoThreads(long timeoutMs) throws InterruptedException {
-        CountDownLatch latch = this.latchThreadsAtivas;
-        if (latch == null) {
-            return true;
-        }
-        return latch.await(timeoutMs, TimeUnit.MILLISECONDS);
+        this.barreiraEncerramento = new CountDownLatch(totalThreads);
     }
 
     public boolean estaExecutando() {
         return executando.get();
     }
 
-    public boolean isEncerramentoSolicitado() {
-        return encerramentoSolicitado.get();
-    }
-
     /**
-     * Sinaliza de forma idempotente e thread-safe o encerramento da simulação.
+     * Transição idempotente via CAS (Compare-And-Swap): apenas a primeira chamada
+     * retorna true e dispara o fluxo de shutdown, evitando encerramento duplicado.
      */
     public boolean solicitarEncerramento() {
-        boolean primeiraChamada = encerramentoSolicitado.compareAndSet(false, true);
-        executando.set(false);
-        return primeiraChamada;
+        return executando.compareAndSet(true, false);
     }
 
-    public boolean isModoDemonstracaoFalhas() {
-        return modoDemonstracaoFalhas;
+    public void notificarThreadEncerrada() {
+        CountDownLatch latch = this.barreiraEncerramento;
+        if (latch != null) {
+            latch.countDown();
+        }
+    }
+
+    public boolean aguardarEncerramentoThreads(long tempoMaximoMs) throws InterruptedException {
+        CountDownLatch latch = this.barreiraEncerramento;
+        if (latch == null) {
+            return true;
+        }
+        return latch.await(tempoMaximoMs, TimeUnit.MILLISECONDS);
     }
 
     public void registrarFalhaConcorrenciaDetectada() {
         falhasConcorrenciaDetectadas.incrementAndGet();
     }
 
-    public int getFalhasConcorrenciaDetectadas() {
+    public long getFalhasConcorrenciaDetectadas() {
         return falhasConcorrenciaDetectadas.get();
+    }
+
+    public boolean isModoDemonstracaoFalhas() {
+        return modoDemonstracaoFalhas;
     }
 
     public Duration getTempoDecorrido() {

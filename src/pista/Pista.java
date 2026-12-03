@@ -12,8 +12,13 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Representa uma pista física do aeroporto (recurso compartilhado crítico).
- * Protege seu estado interno com {@link ReentrantLock} e valida invariantes
- * em todas as transições de ocupação e liberação.
+ *
+ * CONCEITO DE CONCORRÊNCIA (Mutex / Semáforo Binário Justo):
+ * O {@link ReentrantLock} configurado com {@code fair = true} atua de forma equivalente
+ * a um Semáforo Binário ({@code Semaphore(1, true)}) com política FIFO: apenas 1 thread
+ * por vez pode entrar na seção crítica de ocupar/liberar a pista.
+ * Diferente de um semáforo genérico, o ReentrantLock garante posse exclusiva por thread
+ * ({@code isHeldByCurrentThread()}), evitando que uma thread libere o lock de outra.
  */
 public class Pista {
 
@@ -40,10 +45,9 @@ public class Pista {
     }
 
     /**
-     * Tenta ocupar esta pista de forma exclusiva para um avião e operação.
-     * No modo normal, adquire {@code travaPista} antes de ler/alterar o estado.
-     * No modo de demonstração de falhas, omite a trava propositalmente para expor
-     * a condição de corrida (check-then-act) e capturar {@link ExcecaoPistaOcupada}.
+     * Operação equivalente ao P() / acquire() sobre o recurso físico da pista.
+     * No modo normal, adquire {@code travaPista} antes de verificar e alterar o estado
+     * (garantindo atomicidade no padrão check-then-act).
      */
     public void ocupar(String identificadorAviao, TipoOperacao operacao) throws ExcecaoConcorrenciaAeroporto {
         // PROTEÇÃO DE CONCORRÊNCIA (Pista): comentar o bloco 'travaPista.lock()' abaixo
@@ -91,7 +95,8 @@ public class Pista {
     }
 
     /**
-     * Libera a pista após a conclusão da operação pelo avião detentor.
+     * Operação equivalente ao V() / release() sobre o recurso físico da pista.
+     * Valida se a pista está ocupada e se quem está liberando é o avião titular.
      */
     public void liberar(String identificadorAviao) throws ExcecaoConcorrenciaAeroporto {
         if (!modoDemonstracaoFalhas) {
@@ -171,7 +176,7 @@ public class Pista {
     }
 
     /**
-     * Gera um snapshot imutável do estado atual e das métricas da pista.
+     * Gera um snapshot imutável do estado atual e das métricas da pista para leitura segura pelo painel.
      */
     public RetratoPista obterRetrato(long tempoTotalSimulacaoMs) {
         if (!modoDemonstracaoFalhas) {

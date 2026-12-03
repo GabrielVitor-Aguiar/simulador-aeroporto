@@ -19,9 +19,19 @@ import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Coordenadora central (Monitor) do aeroporto.
- * Gerencia as filas de pouso e decolagem, aplica políticas explícitas anti-starvation,
- * aloca pistas livres atomicamente e mantém a consistência global do sistema.
+ * Coordenadora central do aeroporto (Padrão Monitor de Concorrência).
+ *
+ * ANALOGIAS COM CONCEITOS CLÁSSICOS DE CONCORRÊNCIA:
+ * 1. MONITOR ({@code travaTorre}): serializa o acesso às filas de pouso/decolagem e à
+ *    tabela de autorizações ativas, garantindo exclusão mútua nas decisões de escalonamento.
+ * 2. SEMÁFORO CONTADOR (N pistas livres): o conjunto de N pistas disponíveis atua como
+ *    um {@code Semaphore(N)} — até N aviões operam em paralelo real fora do lock, enquanto
+ *    o (N+1)-ésimo avião aguarda bloqueado na fila.
+ * 3. SEMÁFORO PRIVADO POR THREAD ({@link SolicitacaoVoo} + {@code Condition}): em vez de
+ *    usar {@code notifyAll()} (que provoca thundering herd), cada avião dorme em sua própria
+ *    Condition ({@code await()}) e recebe {@code signal()} individualmente quando escolhido.
+ * 4. PREVENÇÃO DE DEADLOCK: toda aquisição aninhada segue estritamente a hierarquia
+ *    unidirecional {@code TorreControle.travaTorre -> Pista.travaPista}, eliminando espera circular.
  */
 public class TorreControle {
 
@@ -64,10 +74,8 @@ public class TorreControle {
     }
 
     /**
-     * Registra uma solicitação de pouso ou decolagem e bloqueia o avião de forma
-     * eficiente até que uma pista seja alocada ou a simulação seja encerrada.
-     *
-     * @return A {@link Pista} autorizada para uso exclusivo, ou {@code null} se a simulação foi encerrada.
+     * Registra uma solicitação de pouso ou decolagem e bloqueia a thread do avião
+     * sem busy-waiting até que uma pista seja alocada ou a simulação seja encerrada.
      */
     public Pista solicitarOperacao(String identificadorAviao, TipoOperacao tipo)
             throws InterruptedException, ExcecaoConcorrenciaAeroporto {
@@ -76,8 +84,7 @@ public class TorreControle {
             return null;
         }
 
-        // No modo de demonstração acadêmica de falhas, os aviões disputam diretamente
-        // a pista sem a proteção coordenada da torre, reproduzindo uma race condition real.
+        // Modo de demonstração acadêmica de falhas: acessa a pista diretamente sem monitor
         if (configuracao.isModoDemonstracaoFalhas()) {
             estatisticas.registrarNovaSolicitacao(tipo);
             registroEventos.registrarInfo(
@@ -139,7 +146,7 @@ public class TorreControle {
             // Tenta atender imediatamente caso já exista pista livre
             tentarDespacharProximos();
 
-            // Aguarda em laço protegido contra despertar espúrio (spurious wakeup)
+            // Espera passiva (sem busy-waiting) protegida contra despertar espúrio (spurious wakeup)
             while (!solicitacao.isAutorizada()
                     && !solicitacao.isCancelada()
                     && controleConcorrencia.estaExecutando()) {
@@ -150,7 +157,6 @@ public class TorreControle {
                 return solicitacao.getPistaDesignada();
             }
 
-            // Remove da fila se ainda estiver pendente devido ao encerramento
             filaPousos.remove(solicitacao);
             filaDecolagens.remove(solicitacao);
             return null;
@@ -160,8 +166,8 @@ public class TorreControle {
     }
 
     /**
-     * Libera a pista ocupada pelo avião e imediatamente escalona a próxima aeronave
-     * aguardando nas filas. Mantém a hierarquia estrita de locks: TorreControle -> Pista.
+     * Libera a pista ocupada pelo avião e imediatamente escalona a próxima aeronave.
+     * Mantém a hierarquia estrita de locks: TorreControle -> Pista.
      */
     public void liberarPista(String identificadorAviao, Pista pista) throws ExcecaoConcorrenciaAeroporto {
         // PROTEÇÃO DE CONCORRÊNCIA (TorreControle): garante atomicidade entre liberação e próximo despacho.
@@ -191,8 +197,8 @@ public class TorreControle {
     }
 
     /**
-     * Aloca pistas livres para as próximas solicitações elegíveis de acordo com a política
-     * de escalonamento configurada. Deve ser executado com {@code travaTorre} retida.
+     * Aloca pistas livres para as próximas solicitações elegíveis e acorda apenas
+     * a thread selecionada (padrão Semáforo Privado via Condition.signal()).
      */
     private void tentarDespacharProximos() throws ExcecaoConcorrenciaAeroporto {
         assert travaTorre.isHeldByCurrentThread()
@@ -224,7 +230,7 @@ public class TorreControle {
                 );
             }
 
-            // Ocupa a pista atomicamente antes de liberar o avião para executar a manobra
+            // Ocupa a pista atomicamente antes de sinalizar o avião escolhido
             pista.ocupar(aviao, proxima.getTipoOperacao());
             autorizacoesAtivasPorAviao.put(aviao, pista.getIdentificador());
 
@@ -246,7 +252,7 @@ public class TorreControle {
     }
 
     /**
-     * Seleciona e remove da fila a próxima solicitação elegível aplicando a política configurada.
+     * Aplica a política de escalonamento configurada para evitar starvation (inanição).
      */
     private SolicitacaoVoo selecionarProximaSolicitacao() {
         if (filaPousos.isEmpty() && filaDecolagens.isEmpty()) {
@@ -276,13 +282,12 @@ public class TorreControle {
             return filaPousos.removeFirst();
         }
 
-        // Política padrão: PRIORIDADE_POUSO_COM_AGING
+        // Política padrão: PRIORIDADE_POUSO_COM_AGING (Preferência + Cota + Envelhecimento)
         SolicitacaoVoo primeiroPouso = filaPousos.peekFirst();
         SolicitacaoVoo primeiraDecolagem = filaDecolagens.peekFirst();
         long limiteAntiStarvation = configuracao.getTempoLimiteEsperaAntiStarvationMs();
 
-        // Regra 1 (Aging): se a decolagem mais antiga atingiu o tempo máximo de espera
-        // e o pouso mais antigo ainda não atingiu, promove a decolagem imediatamente.
+        // Regra 1 (Aging): promove decolagem que atingiu o limite máximo de espera
         boolean decolagemEmStarvation = primeiraDecolagem.getTempoEsperaAtualMs() >= limiteAntiStarvation;
         boolean pousoEmStarvation = primeiroPouso.getTempoEsperaAtualMs() >= limiteAntiStarvation;
 
@@ -290,13 +295,12 @@ public class TorreControle {
             return filaDecolagens.removeFirst();
         }
 
-        // Regra 2 (Cota máxima consecutiva): impede que uma sequência infinita de pousos
-        // bloqueie indefinidamente a fila de decolagens.
+        // Regra 2 (Cota máxima consecutiva): impede rajada infinita de pousos bloquear decolagens
         if (pousosConsecutivosAtendidos >= configuracao.getLimiteMaximoPousosConsecutivos()) {
             return filaDecolagens.removeFirst();
         }
 
-        // Regra 3 (Prioridade operacional padrão): pousos têm preferência natural.
+        // Regra 3 (Prioridade operacional): pousos têm preferência natural
         return filaPousos.removeFirst();
     }
 
@@ -311,7 +315,7 @@ public class TorreControle {
 
     /**
      * Cancela todas as solicitações aguardando nas filas e acorda as threads
-     * para que possam finalizar de maneira limpa durante o shutdown.
+     * bloqueadas em Condition.await() durante o encerramento gracioso.
      */
     public void despertarTodosParaEncerramento() {
         travaTorre.lock();
@@ -328,7 +332,7 @@ public class TorreControle {
     }
 
     /**
-     * Retorna um snapshot consistente do estado atual das filas da torre para o painel.
+     * Retorna um snapshot imutável do estado atual das filas para o PainelControle.
      */
     public RetratoTorre obterRetrato() {
         travaTorre.lock();

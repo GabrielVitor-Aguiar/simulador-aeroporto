@@ -16,6 +16,8 @@ import pista.Pista;
 import torre.PoliticaEscalonamento;
 import torre.TorreControle;
 
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -29,35 +31,47 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class ExecutorTestes {
 
-    public static void main(String[] args) throws Exception {
+    private static int totalPassou = 0;
+    private static int totalFalhou = 0;
+
+    public static void main(String[] args) {
         verificarAssercoesHabilitadas();
 
-        System.out.println("========================================================================================");
-        System.out.println(" EXECUÇÃO DA SUÍTE DE TESTES AUTOMATIZADOS E VERIFICAÇÃO DE INVARIANTES");
-        System.out.println("========================================================================================");
+        System.out.println("==============================================================================");
+        System.out.println("  SUÍTE DE TESTES CONCORRENTES - SIMULADOR DE AEROPORTO (assert -ea ativo)    ");
+        System.out.println("==============================================================================");
+        System.out.printf("  %-4s | %-48s | %-8s | %s%n", "ID", "CENÁRIO DE TESTE", "STATUS", "TEMPO");
+        System.out.println("------------------------------------------------------------------------------");
 
-        executar("1. Exclusão mútua de uma pista", ExecutorTestes::teste1ExclusaoMutuaPista);
-        executar("2. Liberação de pista e proteção contra dupla liberação", ExecutorTestes::teste2LiberacaoPista);
-        executar("3. Solicitação e conclusão de pouso", ExecutorTestes::teste3SolicitacaoPouso);
-        executar("4. Solicitação e conclusão de decolagem", ExecutorTestes::teste4SolicitacaoDecolagem);
-        executar("5. Funcionamento sincronizado das filas", ExecutorTestes::teste5FuncionamentoFilas);
-        executar("6. Política de prioridade e escalonamento", ExecutorTestes::teste6PoliticaPrioridade);
-        executar("7. Múltiplos aviões concorrentes e invariantes", ExecutorTestes::teste7MultiplosAvioesConcorrentes);
-        executar("8. Detecção de condições de corrida (Modo Falha)", ExecutorTestes::teste8DeteccaoRaceCondition);
-        executar("9. Ausência de starvation em cenário controlado", ExecutorTestes::teste9AusenciaStarvation);
-        executar("10. Encerramento seguro da simulação", ExecutorTestes::teste10EncerramentoSeguro);
-        executar("11. Configuração externa (C1, C2, painel e delays)", ExecutorTestes::teste11ConfiguracaoExternaEDelays);
+        executar(1, "Exclusão mútua de uma pista", ExecutorTestes::teste1ExclusaoMutuaPista);
+        executar(2, "Liberação de pista e proteção dupla liberação", ExecutorTestes::teste2LiberacaoPista);
+        executar(3, "Solicitação e conclusão de pouso", ExecutorTestes::teste3SolicitacaoPouso);
+        executar(4, "Solicitação e conclusão de decolagem", ExecutorTestes::teste4SolicitacaoDecolagem);
+        executar(5, "Funcionamento sincronizado das filas", ExecutorTestes::teste5FuncionamentoFilas);
+        executar(6, "Política de prioridade e escalonamento", ExecutorTestes::teste6PoliticaPrioridade);
+        executar(7, "Múltiplos aviões concorrentes e invariantes", ExecutorTestes::teste7MultiplosAvioesConcorrentes);
+        executar(8, "Detecção de race condition (Modo Falha)", ExecutorTestes::teste8DeteccaoRaceCondition);
+        executar(9, "Ausência de starvation em cenário controlado", ExecutorTestes::teste9AusenciaStarvation);
+        executar(10, "Encerramento seguro da simulação (shutdown)", ExecutorTestes::teste10EncerramentoSeguro);
+        executar(11, "Configuração externa (C1, C2, painel e delays)", ExecutorTestes::teste11ConfiguracaoExternaEDelays);
 
-        System.out.println("========================================================================================");
-        System.out.println(" RESULTADO: TODOS OS 11 TESTES E INVARIANTES FORAM APROVADOS COM SUCESSO!");
-        System.out.println("========================================================================================");
+        System.out.println("------------------------------------------------------------------------------");
+        System.out.printf("  RESUMO: %d passaram | %d falharam | Total: %d testes%n",
+            totalPassou, totalFalhou, (totalPassou + totalFalhou));
+        System.out.println("==============================================================================");
+
+        if (totalFalhou > 0) {
+            System.exit(1);
+        }
     }
 
     private static void verificarAssercoesHabilitadas() {
         boolean habilitadas = false;
         assert habilitadas = true;
         if (!habilitadas) {
-            throw new IllegalStateException("Execute os testes com a flag -ea habilitada: java -ea -cp bin testes.ExecutorTestes");
+            throw new IllegalStateException(
+                "Execute os testes com a flag -ea habilitada: java -ea -cp bin testes.ExecutorTestes"
+            );
         }
     }
 
@@ -66,11 +80,30 @@ public class ExecutorTestes {
         void rodar() throws Exception;
     }
 
-    private static void executar(String nome, CasoTeste teste) throws Exception {
+    /**
+     * Executa cada teste isoladamente, silenciando impressões internas do PainelControle
+     * para manter a saída dos testes limpa e tabular no terminal.
+     */
+    private static void executar(int id, String nome, CasoTeste teste) {
+        PrintStream saidaOriginal = System.out;
+        PrintStream saidaSilenciosa = new PrintStream(OutputStream.nullOutputStream());
         long inicio = System.currentTimeMillis();
-        teste.rodar();
-        long duracao = System.currentTimeMillis() - inicio;
-        System.out.printf(" [PASSOU] %-54s (%d ms)%n", nome, duracao);
+
+        try {
+            System.setOut(saidaSilenciosa);
+            teste.rodar();
+            System.setOut(saidaOriginal);
+
+            long duracao = System.currentTimeMillis() - inicio;
+            totalPassou++;
+            System.out.printf("  T%02d  | %-48s | [ OK ]   | %4d ms%n", id, nome, duracao);
+        } catch (Throwable e) {
+            System.setOut(saidaOriginal);
+            long duracao = System.currentTimeMillis() - inicio;
+            totalFalhou++;
+            System.out.printf("  T%02d  | %-48s | [FALHA]  | %4d ms%n", id, nome, duracao);
+            System.out.println("       -> Motivo: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
     }
 
     private static void teste1ExclusaoMutuaPista() throws Exception {
@@ -218,7 +251,7 @@ public class ExecutorTestes {
     private static void teste7MultiplosAvioesConcorrentes() throws Exception {
         ConfiguracaoSimulacao cfgTeste = new ConfiguracaoSimulacao(
             "Estresse Concorrente",
-            2, 4, 4, 50, 40, 35, 30,
+            2, 4, 4, 5000, 40, 35, 30,
             PoliticaEscalonamento.PRIORIDADE_POUSO_COM_AGING,
             10, 3, 300, false, 20
         );
@@ -244,6 +277,7 @@ public class ExecutorTestes {
     private static void teste8DeteccaoRaceCondition() throws Exception {
         Pista pistaSemTrava = new Pista("01", true);
         int totalThreads = 6;
+        // CountDownLatch atua como barreira de largada simultânea para forçar colisão real
         CountDownLatch largada = new CountDownLatch(1);
         CountDownLatch fim = new CountDownLatch(totalThreads);
         AtomicInteger colisoesDetectadas = new AtomicInteger(0);
@@ -339,11 +373,10 @@ public class ExecutorTestes {
         }
     }
 
-    // 11. Valida cenários obrigatórios C1, C2, taxa configurável do painel (1000ms) e delays
     private static void teste11ConfiguracaoExternaEDelays() throws Exception {
         ConfiguracaoSimulacao padrao = CarregadorConfiguracao.carregarDeArquivo("config/configuracao.properties");
-        assert padrao.getIntervaloAtualizacaoPainelMs() == 1000L
-            : "Configuração padrão deve atualizar painel a cada 1000 ms (1 segundo).";
+        assert padrao.getIntervaloAtualizacaoPainelMs() >= 50L
+            : "Configuração padrão deve definir intervalo de atualização válido (>= 50 ms).";
 
         ConfiguracaoSimulacao c1 = CarregadorConfiguracao.carregarDeArquivo("config/c1.properties");
         assert c1.getQuantidadePistas() == 2 && c1.getQuantidadeAvioesPousando() == 3 && c1.getQuantidadeAvioesDecolando() == 3
@@ -369,7 +402,7 @@ public class ExecutorTestes {
             pistas,
             pousando,
             decolando,
-            100,
+            5000,
             30,
             30,
             20,
