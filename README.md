@@ -4,6 +4,11 @@ Projeto em Java que simula o funcionamento concorrente de um aeroporto, com gere
 
 O objetivo deste README.md é apresentar uma visão geral da arquitetura, dos componentes principais e de como executar o simulador e os testes.
 
+### Membros da Equipe:
+- Gabriel Vitor Santos de Aguiar
+- Luiz Phellipe De Queiroz Silva
+- Nicolas Gabriel Nunes Marques
+
 ---
 
 ## 1. Arquitetura do Sistema
@@ -231,5 +236,5 @@ Apesar de nenhum código já pronto ter sido utilizado, foram usados de bibliote
 
 ### Uso de IA:
 
-Ferramentas de IA generativa foram utilizadas como apoio na estruturação arquitetural, revisão dos mecanismos de sincronização (`ReentrantLock`/`Condition`), elaboração dos testes automatizados, sugestão e organização da documentação. Todo o código foi compilado, executado, depurado e validado pela equipe. Os arquivos envolvendo testes e invariantes junto dos arquivos em config foram completamente gerados por IA junto de partes código e formatação desse READme.
+Ferramentas de IA generativa foram utilizadas como apoio na estruturação arquitetural, revisão dos mecanismos de sincronização (`ReentrantLock`/`Condition`), elaboração dos testes automatizados, sugestão e organização da documentação. Todo o código foi compilado, executado, depurado e validado pela equipe. Os arquivos envolvendo testes e invariantes junto dos arquivos em config foram completamente gerados por IA junto de partes código e formatação desse README.
 As principais ferramentas utilizadas estão entre Claude, Google Gemini e ChatGPT.
